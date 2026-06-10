@@ -61,8 +61,31 @@ export default function HowItWorks({ onBack }: { onBack: () => void }) {
             הכלי הזה נותן מענה ראשוני וכללי לכאבים ומגבלות שמתלווים לאימונים,
             ומבוסס על תרגול בטוח ומקובל. הוא <b>אינו אבחון רפואי</b> ואינו מחליף
             פיזיותרפיסט, רופא או טיפול מקצועי. אם הכאב חזק, חד, מקרין, מלווה
-            בנימול/נפיחות, או נמשך — פנה לאיש מקצוע. בצע הכול בטווח ללא כאב, ועצור
-            אם משהו מחמיר.
+            בנימול/נפיחות, או נמשך — פנה לאיש מקצוע. בצע בטווח נוח; אי-נוחות קלה זה
+            בסדר, אבל עצור אם הכאב חד, עולה מעל ~4/10, או לא חולף עד למחרת.
+          </p>
+        </div>
+
+        {/* evidence basis */}
+        <div className="animate-fade-up rounded-3xl bg-white p-5 shadow-card hairline">
+          <h3 className="text-base font-extrabold text-bux-green-dark">
+            על מה זה מבוסס
+          </h3>
+          <p className="mt-2 text-sm leading-relaxed text-black/60">
+            התרגילים והעקרונות נשענים על הספרות המקצועית העדכנית בפיזיותרפיה
+            ומדעי התנועה — בין היתר:
+          </p>
+          <ul className="mt-2 space-y-1.5 text-sm text-black/55">
+            <li>• חימום דינמי לפני אימון (RAMP) על פני מתיחה סטטית ארוכה.</li>
+            <li>• עומס מדורג לטיפול בגידים — איזומטרי לשיכוך כאב ו-HSR לחיזוק.</li>
+            <li>• &quot;מודל ניטור הכאב&quot;: כאב מקובל עד ~4–5/10 שחולף תוך 24 שעות.</li>
+            <li>• סינון &quot;דגלים אדומים&quot; והפניה למקצוען לפי הצורך.</li>
+          </ul>
+          <p className="mt-3 text-xs leading-relaxed text-black/40">
+            מקורות מרכזיים: JOSPT &amp; BJSM Clinical Guidelines · Silbernagel
+            (Pain-Monitoring Model) · Rio (Isometrics for Tendon Pain) · Warneke
+            et&nbsp;al. (Stretching Consensus, 2025) · International Framework for
+            Red Flags (JOSPT, 2020).
           </p>
         </div>
 

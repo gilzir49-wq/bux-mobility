@@ -115,6 +115,8 @@ export default function Page() {
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
 
+  const emergency = flags.includes('cauda_equina');
+
   const detailContinue = () => {
     const redFlag = computeRedFlag({ intensity, flags });
     if (redFlag) setStep('redflag');
@@ -288,6 +290,7 @@ export default function Page() {
 
       {step === 'redflag' && (
         <RedFlag
+          emergency={emergency}
           onContinueGentle={() => setStep('time')}
           onBack={() => setStep('detail')}
         />

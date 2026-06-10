@@ -120,11 +120,15 @@ export default function Protocol({
           />
         ))}
 
-        {/* footer reminder */}
-        <p className="px-2 pt-1 text-center text-sm font-semibold leading-relaxed text-black/55">
-          זכור: התרגול צריך להרגיש משחרר, לא כואב. אם הכאב עולה — עצור והפסק את
-          התרגיל.
-        </p>
+        {/* footer reminder — evidence-based pain-monitoring guidance */}
+        <div className="rounded-2xl bg-bux-bg px-4 py-3 text-center text-sm leading-relaxed text-black/60 hairline">
+          <p className="font-bold text-bux-green-dark">איך לדעת שהמינון נכון?</p>
+          <p className="mt-1">
+            אי-נוחות קלה תוך כדי התרגול היא בסדר. עצור אם הכאב חד, עולה מעל ~4 מתוך
+            10, או לא חולף עד למחרת בבוקר — אלו סימן שהעומס היה גבוה מדי, ולא שמשהו
+            &quot;נשבר&quot;.
+          </p>
+        </div>
       </div>
 
       <BottomBar>

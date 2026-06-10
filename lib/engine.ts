@@ -267,11 +267,19 @@ export function computeRedFlag(opts: {
   return opts.flags.length > 0;
 }
 
-export const RED_FLAG_OPTIONS: { id: string; he: string }[] = [
-  { id: 'numbness', he: 'נימול / עקצוץ / חוסר תחושה' },
-  { id: 'swelling', he: 'נפיחות בולטת' },
-  { id: 'rest_pain', he: 'כאב במנוחה או בלילה' },
-  { id: 'instability', he: 'תחושת חוסר יציבות / "הברך בורחת"' },
-  { id: 'trauma', he: 'כאב אחרי נפילה / חבלה' },
-  { id: 'shooting', he: 'כאב חד שמקרין / יורה' },
+// Self-screening checklist aligned with the International Framework for Red
+// Flags (JOSPT 2020). The first item is a medical EMERGENCY (cauda equina) —
+// the UI flags it for urgent care, not self-management.
+export const RED_FLAG_OPTIONS: { id: string; he: string; emergency?: boolean }[] = [
+  {
+    id: 'cauda_equina',
+    he: 'אובדן שליטה על שתן/יציאות, או נימול ב"אזור האוכף" (מפשעה/ישבן)',
+    emergency: true,
+  },
+  { id: 'numbness', he: 'נימול / עקצוץ / חולשה שמחמירים' },
+  { id: 'shooting', he: 'כאב חד שמקרין / יורה לאורך הגף' },
+  { id: 'rest_pain', he: 'כאב במנוחה או שמעיר משינה בלילה' },
+  { id: 'instability', he: 'תחושת חוסר יציבות / "נעילה" / "הברך בורחת"' },
+  { id: 'trauma', he: 'כאב אחרי נפילה / חבלה משמעותית' },
+  { id: 'swelling', he: 'נפיחות חמה ואדומה, או חום' },
 ];
