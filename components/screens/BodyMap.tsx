@@ -1,23 +1,16 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { RegionId } from '@/lib/types';
 import { REGIONS, REGION_BY_ID } from '@/lib/regions';
-import type { Gender } from '../BodyModel3D';
+import BodyModel3D, { type Gender } from '../BodyModel3D';
 import { ScreenHeader, BottomBar, PrimaryButton } from '../ui';
 import { ListIcon, BodyIcon, ForwardIcon } from '../Icons';
 
-// 3D model is client-only (WebGL) — load it without SSR so static export
-// never touches `window`/WebGL at build time.
-const BodyModel3D = dynamic(() => import('../BodyModel3D'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full items-center justify-center">
-      <div className="h-12 w-12 animate-spin-slow rounded-full border-4 border-bux-green/15 border-t-bux-yellow" />
-    </div>
-  ),
-});
+// NOTE: BodyModel3D is imported directly (not via next/dynamic). It only mounts
+// the WebGL <Canvas> after measuring its container in a client effect, so it
+// never renders during the static-export prerender — and dropping the dynamic
+// import/Suspense layer fixed an r3f init race that left the canvas un-sized.
 
 export default function BodyMap({
   selected,
@@ -110,7 +103,7 @@ export default function BodyMap({
       <div className="flex flex-1 flex-col px-4 pt-3">
         {webgl && (
           <div className={mode === '3d' ? 'flex flex-1 flex-col' : 'hidden'}>
-            <div className="relative h-[58vh] min-h-[420px] overflow-hidden rounded-3xl bg-gradient-to-b from-[#eef3ec] to-[#dde6d8] shadow-card hairline">
+            <div className="relative h-[58vh] min-h-[420px] overflow-hidden rounded-3xl bg-[radial-gradient(120%_90%_at_50%_15%,#ffffff_0%,#eef1f4_55%,#dfe4ea_100%)] shadow-card hairline">
               <BodyModel3D gender={gender} selected={selected} onToggle={onToggle} />
             </div>
             <p className="mt-2 text-center text-xs font-medium text-black/45">

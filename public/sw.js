@@ -2,7 +2,7 @@
 // Network-first for navigations (returning users always get the latest deploy
 // when online; cached shell when offline). Hashed static assets use
 // stale-while-revalidate. Bump CACHE on any change so old installs self-heal.
-const CACHE = 'bux-mobility-v2';
+const CACHE = 'bux-mobility-v3';
 const SHELL = [
   './',
   './index.html',

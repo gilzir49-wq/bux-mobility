@@ -18,7 +18,9 @@ import {
   RefreshIcon,
   CheckIcon,
   TimerIcon,
+  YoutubeIcon,
 } from './Icons';
+import { demoUrl } from '@/lib/video';
 
 // Gentle end-of-timer chime via WebAudio (respects the muted toggle).
 function chime(muted: boolean) {
@@ -220,14 +222,25 @@ export default function ExerciseCard({
           </div>
         )}
 
-        {/* swap */}
-        <button
-          onClick={onSwap}
-          className="press mt-3 flex items-center gap-1.5 text-sm font-bold text-black/45"
-        >
-          <RefreshIcon size={16} />
-          החלף תרגיל
-        </button>
+        {/* demo video + swap */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <a
+            href={demoUrl(ex).url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="press flex items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-600"
+          >
+            <YoutubeIcon size={18} />
+            צפה בהדגמה
+          </a>
+          <button
+            onClick={onSwap}
+            className="press flex items-center gap-1.5 text-sm font-bold text-black/45"
+          >
+            <RefreshIcon size={16} />
+            החלף תרגיל
+          </button>
+        </div>
       </div>
     </div>
   );

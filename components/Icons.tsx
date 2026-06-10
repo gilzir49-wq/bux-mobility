@@ -229,6 +229,12 @@ export const TimerIcon = (p: P) => (
     <path d="M12 13V9M9 2h6" />
   </S>
 );
+export const YoutubeIcon = (p: P) => (
+  <S {...p}>
+    <rect x="2.5" y="6" width="19" height="12" rx="3.5" />
+    <path d="M10 9.2l5 2.8-5 2.8V9.2Z" fill="currentColor" stroke="none" />
+  </S>
+);
 export const ListIcon = (p: P) => (
   <S {...p}>
     <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
