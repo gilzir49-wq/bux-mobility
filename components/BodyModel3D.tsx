@@ -3,117 +3,83 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RegionId } from '@/lib/types';
 import { REGION_BY_ID } from '@/lib/regions';
 
 export type Gender = 'male' | 'female';
 
 // ---------------------------------------------------------------------------
-// Pure three.js (no react-three-fiber). A code-built parametric humanoid whose
-// every body region is its own mesh, so it highlights independently. Driven
-// imperatively — we own the renderer, sizing and render loop — which makes init
-// 100% reliable (r3f's React-managed init raced in this static-export setup).
+// Realistic body map: a real rigged human mesh (smooth mannequin) loaded from a
+// GLB, skin-toned, posed standing, on a clean clinical stage. Tap the body to
+// select a region — a red "pain" marker appears on it. Full 360° rotation.
+// Driven imperatively in three.js so init/sizing never race.
 // ---------------------------------------------------------------------------
 
-type Kind = 'capsule' | 'sphere' | 'cylinder' | 'box';
-type Part = {
-  id: string;
-  region: RegionId | null;
-  kind: Kind;
-  args: number[];
-  pos: [number, number, number];
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
+const MODEL_URL = `${BASE}/models/human.glb`;
+
+const SKIN = new THREE.Color('#d8a98a');
+const MARKER = new THREE.Color('#e8412c');
+
+// Body is normalised to: feet at y=FEET_Y, total height = HEIGHT, centred x/z=0.
+const FEET_Y = -0.92;
+const HEIGHT = 1.78;
+const TOP_Y = FEET_Y + HEIGHT;
+
+// Map a tapped world point to a region by anatomical height-band (hNorm
+// 0=feet→1=head) + front/back (z) + how far out to the side (|x|, for the
+// arms which hang at the sides). Tuned to the loaded, posed mannequin.
+function hNorm(y: number): number {
+  return (y - FEET_Y) / HEIGHT;
+}
+function regionFromHit(p: THREE.Vector3): RegionId | null {
+  const h = hNorm(p.y);
+  const front = p.z >= -0.02;
+  const ax = Math.abs(p.x);
+  // arms hang at the sides — a hit well out to the side in the torso/hip band
+  // is an arm, not the trunk.
+  if (h > 0.32 && h < 0.74 && ax > 0.17) {
+    if (h > 0.58) return 'shoulder';
+    if (h > 0.45) return 'elbow';
+    return 'wrist';
+  }
+  if (h > 0.9) return 'neck'; // head area → neck
+  if (h > 0.82) return ax > 0.13 ? 'shoulder' : 'neck';
+  if (h > 0.62) return front ? 'chest_pec' : ax > 0.12 ? 'lat' : 'upper_back_thoracic';
+  if (h > 0.52) return front ? 'chest_pec' : 'lower_back_lumbar';
+  if (h > 0.45) return front ? (ax > 0.08 ? 'hip' : 'groin_adductors') : 'glutes';
+  if (h > 0.31) return front ? 'quad' : 'hamstring';
+  if (h > 0.22) return 'knee';
+  if (h > 0.1) return front ? 'ankle' : 'calf';
+  return front ? 'ankle' : 'achilles';
+}
+
+// Default marker position for a region selected without a tap (e.g. via the
+// list) — a representative surface point [hFraction, x, z].
+const DEFAULT_ANCHOR: Record<RegionId, [number, number, number]> = {
+  neck: [0.86, 0, 0.06],
+  shoulder: [0.8, 0.17, 0.02],
+  chest_pec: [0.7, 0, 0.13],
+  upper_back_thoracic: [0.7, 0, -0.13],
+  lat: [0.64, 0.14, -0.05],
+  lower_back_lumbar: [0.56, 0, -0.13],
+  elbow: [0.52, 0.19, 0.05],
+  wrist: [0.4, 0.2, 0.07],
+  hip: [0.5, 0.13, 0.05],
+  groin_adductors: [0.47, 0, 0.11],
+  glutes: [0.5, 0.08, -0.13],
+  quad: [0.38, 0.08, 0.09],
+  hamstring: [0.38, 0.08, -0.09],
+  knee: [0.26, 0.08, 0.07],
+  calf: [0.16, 0.08, -0.07],
+  achilles: [0.06, 0.08, -0.05],
+  ankle: [0.05, 0.08, 0.04],
 };
-
-// Coordinates: y up, +z = front. Tuned to a stylized, gender-neutral figure.
-function buildBody(gender: Gender): Part[] {
-  const M = gender === 'male';
-  const shoulderW = M ? 0.215 : 0.17;
-  const hipW = M ? 0.155 : 0.2;
-  const armX = shoulderW + 0.015;
-  const thighX = hipW * 0.55;
-
-  const parts: Part[] = [];
-  let seq = 0;
-  const add = (p: Part) => parts.push(p);
-  const addLR = (
-    base: Omit<Part, 'id' | 'pos'> & { pos: [number, number, number] },
-  ) => {
-    const [x, y, z] = base.pos;
-    const tag = `${base.region ?? base.kind}-${seq++}`;
-    add({ ...base, id: `${tag}-L`, pos: [x, y, z] });
-    add({ ...base, id: `${tag}-R`, pos: [-x, y, z] });
-  };
-
-  // head + neck
-  add({ id: 'head', region: null, kind: 'sphere', args: [0.108], pos: [0, 1.64, 0.01] });
-  add({ id: 'jaw', region: null, kind: 'sphere', args: [0.07], pos: [0, 1.56, 0.04] });
-  add({ id: 'neck', region: 'neck', kind: 'cylinder', args: [0.05, 0.058, 0.12], pos: [0, 1.49, 0] });
-
-  // shoulders
-  addLR({ region: 'shoulder', kind: 'sphere', args: [0.078], pos: [shoulderW, 1.37, 0] });
-
-  // torso: rounded trunk + flush selectable zones
-  const trunkR = M ? 0.165 : 0.145;
-  add({ id: 'trunk', region: null, kind: 'capsule', args: [trunkR, 0.3], pos: [0, 1.13, 0] });
-  add({ id: 'chest_pec', region: 'chest_pec', kind: 'box', args: [trunkR * 1.5, 0.19, 0.04], pos: [0, 1.21, trunkR - 0.02] });
-  add({ id: 'upper_back_thoracic', region: 'upper_back_thoracic', kind: 'box', args: [trunkR * 1.55, 0.19, 0.04], pos: [0, 1.21, -(trunkR - 0.02)] });
-  add({ id: 'lower_back_lumbar', region: 'lower_back_lumbar', kind: 'box', args: [trunkR * 1.35, 0.15, 0.04], pos: [0, 1.0, -(trunkR - 0.02)] });
-  addLR({ region: 'lat', kind: 'box', args: [0.045, 0.2, 0.16], pos: [trunkR, 1.12, -0.01] });
-  if (!M) {
-    addLR({ region: 'chest_pec', kind: 'sphere', args: [0.058], pos: [0.06, 1.17, trunkR - 0.02] });
-  }
-
-  // pelvis
-  add({ id: 'pelvis', region: null, kind: 'capsule', args: [trunkR * 0.95, 0.05], pos: [0, 0.91, 0] });
-  addLR({ region: 'glutes', kind: 'box', args: [hipW * 0.7, 0.15, 0.05], pos: [hipW * 0.45, 0.89, -(trunkR * 0.9)] });
-  addLR({ region: 'hip', kind: 'sphere', args: [0.072], pos: [hipW + 0.02, 0.94, 0] });
-  add({ id: 'groin_adductors', region: 'groin_adductors', kind: 'box', args: [hipW * 0.95, 0.12, 0.05], pos: [0, 0.83, trunkR * 0.85] });
-
-  // thighs: quad (front) + hamstring (back)
-  addLR({ region: 'quad', kind: 'capsule', args: [0.064, 0.18], pos: [thighX, 0.7, 0.032] });
-  addLR({ region: 'hamstring', kind: 'capsule', args: [0.062, 0.18], pos: [thighX, 0.7, -0.032] });
-
-  // knees
-  addLR({ region: 'knee', kind: 'sphere', args: [0.062], pos: [thighX, 0.49, 0.01] });
-
-  // lower legs: calf (back) + shin filler (front)
-  addLR({ region: 'calf', kind: 'capsule', args: [0.05, 0.16], pos: [thighX, 0.31, -0.022] });
-  addLR({ region: null, kind: 'capsule', args: [0.044, 0.17], pos: [thighX, 0.31, 0.022] });
-
-  // achilles + ankle + foot
-  addLR({ region: 'achilles', kind: 'capsule', args: [0.026, 0.06], pos: [thighX, 0.14, -0.045] });
-  addLR({ region: 'ankle', kind: 'sphere', args: [0.046], pos: [thighX, 0.08, 0] });
-  addLR({ region: null, kind: 'box', args: [0.07, 0.05, 0.16], pos: [thighX, 0.035, 0.05] });
-
-  // arms: upper (filler) + elbow + forearm (filler) + wrist + hand
-  addLR({ region: null, kind: 'capsule', args: [0.05, 0.18], pos: [armX, 1.18, 0] });
-  addLR({ region: 'elbow', kind: 'sphere', args: [0.05], pos: [armX + 0.005, 0.99, 0] });
-  addLR({ region: null, kind: 'capsule', args: [0.044, 0.17], pos: [armX + 0.008, 0.84, 0] });
-  addLR({ region: 'wrist', kind: 'sphere', args: [0.04], pos: [armX + 0.01, 0.71, 0] });
-  addLR({ region: null, kind: 'box', args: [0.05, 0.11, 0.04], pos: [armX + 0.01, 0.63, 0] });
-
-  return parts;
+function defaultAnchorWorld(region: RegionId): THREE.Vector3 {
+  const [h, x, z] = DEFAULT_ANCHOR[region];
+  return new THREE.Vector3(x, FEET_Y + h * HEIGHT, z);
 }
-
-function makeGeometry(p: Part): THREE.BufferGeometry {
-  switch (p.kind) {
-    case 'sphere':
-      return new THREE.SphereGeometry(p.args[0], 32, 24);
-    case 'capsule':
-      return new THREE.CapsuleGeometry(p.args[0], p.args[1], 12, 28);
-    case 'cylinder':
-      return new THREE.CylinderGeometry(p.args[0], p.args[1], p.args[2], 28);
-    case 'box':
-      return new THREE.BoxGeometry(p.args[0], p.args[1], p.args[2], 4, 4, 4);
-  }
-}
-
-const SKIN = new THREE.Color('#d9b39a');
-const SELECTED = new THREE.Color('#e8503a');
-const HOVER = new THREE.Color('#ecc0a8');
-const EMISSIVE_SEL = new THREE.Color('#7a1d10');
-const EMISSIVE_HOV = new THREE.Color('#5a2a1a');
-const BLACK = new THREE.Color('#000000');
 
 export default function BodyModel3D({
   gender,
@@ -126,116 +92,168 @@ export default function BodyModel3D({
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<RegionId | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // latest props for use inside the imperative loop / handlers
-  const selectedRef = useRef<Set<RegionId>>(new Set(selected));
   const onToggleRef = useRef(onToggle);
-  const hoveredRef = useRef<RegionId | null>(null);
   onToggleRef.current = onToggle;
+  const hoveredRef = useRef<RegionId | null>(null);
+  const selectedRef = useRef<Set<RegionId>>(new Set(selected));
 
-  // three.js objects (persist across renders)
   const sceneRef = useRef<THREE.Scene | null>(null);
-  const groupRef = useRef<THREE.Group | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const interactiveRef = useRef<THREE.Mesh[]>([]);
+  const bodyMeshesRef = useRef<THREE.Object3D[]>([]);
+  const markersRef = useRef<THREE.Group | null>(null);
+  const bodyRootRef = useRef<THREE.Object3D | null>(null);
+  const baseScaleRef = useRef(0);
+  const genderRef = useRef<Gender>(gender);
+  genderRef.current = gender;
 
-  // recolor every region mesh from the current selected/hover state
-  const applyColors = () => {
-    const sel = selectedRef.current;
-    const hov = hoveredRef.current;
-    for (const m of interactiveRef.current) {
-      const region = m.userData.region as RegionId;
-      const mat = m.material as THREE.MeshStandardMaterial;
-      const isSel = sel.has(region);
-      const isHov = !isSel && hov === region;
-      mat.color.copy(isSel ? SELECTED : isHov ? HOVER : SKIN);
-      mat.emissive.copy(isSel ? EMISSIVE_SEL : isHov ? EMISSIVE_HOV : BLACK);
-      mat.emissiveIntensity = isSel ? 0.55 : isHov ? 0.25 : 0;
-    }
+  // male reads broader/bigger, female slightly more slender — a believable
+  // silhouette difference applied as a non-uniform scale over the base scale.
+  const applyGenderScale = (root: THREE.Object3D, s: number, g: Gender) => {
+    const male = g === 'male';
+    root.scale.set(s * (male ? 1.1 : 0.98), s, s * (male ? 1.07 : 1));
   };
 
-  // (re)build the figure meshes for a gender into the group
-  const buildFigure = () => {
-    const group = groupRef.current;
+  // exact tap position per selected region (falls back to a default anchor for
+  // regions selected from the list rather than by tapping the body).
+  const markerPosRef = useRef<Map<RegionId, THREE.Vector3>>(new Map());
+
+  // build/refresh the red pain markers for the current selection
+  const refreshMarkers = () => {
+    const group = markersRef.current;
     if (!group) return;
-    // clear old
     for (let i = group.children.length - 1; i >= 0; i--) {
-      const child = group.children[i] as THREE.Mesh;
-      group.remove(child);
-      child.geometry?.dispose();
-      (child.material as THREE.Material)?.dispose();
+      const c = group.children[i] as THREE.Mesh;
+      group.remove(c);
+      c.geometry?.dispose();
+      (c.material as THREE.Material)?.dispose();
     }
-    interactiveRef.current = [];
-    for (const p of buildBody(gender)) {
-      const geo = makeGeometry(p);
+    for (const region of selectedRef.current) {
+      const pos =
+        markerPosRef.current.get(region) || defaultAnchorWorld(region);
+      const geo = new THREE.SphereGeometry(0.045, 20, 16);
       const mat = new THREE.MeshStandardMaterial({
-        color: SKIN.clone(),
-        roughness: 0.62,
-        metalness: 0,
+        color: MARKER,
+        emissive: MARKER,
+        emissiveIntensity: 0.65,
+        roughness: 0.4,
+        transparent: true,
+        opacity: 0.95,
       });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
-      mesh.userData.region = p.region;
-      group.add(mesh);
-      if (p.region) interactiveRef.current.push(mesh);
+      const m = new THREE.Mesh(geo, mat);
+      // nudge slightly outward from the body axis so it sits proud of the skin
+      const out = new THREE.Vector3(pos.x, 0, pos.z);
+      if (out.lengthSq() > 0.0001) out.normalize().multiplyScalar(0.025);
+      m.position.set(pos.x + out.x, pos.y, pos.z + out.z);
+      group.add(m);
     }
-    applyColors();
   };
 
-  // ---- set up renderer/scene/camera/controls ONCE ----
+  // pose the loaded mannequin: lower the arms (T-pose → relaxed stance)
+  const poseArms = (root: THREE.Object3D) => {
+    root.traverse((o) => {
+      const n = o.name;
+      if (n === 'mixamorigLeftArm' || n === 'mixamorig:LeftArm') o.rotation.z = -1.18;
+      if (n === 'mixamorigRightArm' || n === 'mixamorig:RightArm') o.rotation.z = 1.18;
+      if (n === 'mixamorigLeftForeArm' || n === 'mixamorig:LeftForeArm') o.rotation.z = -0.12;
+      if (n === 'mixamorigRightForeArm' || n === 'mixamorig:RightForeArm') o.rotation.z = 0.12;
+    });
+  };
+
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
+    let disposed = false;
 
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
-    camera.position.set(0, 0.05, 3.7);
-    cameraRef.current = camera;
-
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.set(0, 0.15, 3.9);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    rendererRef.current = renderer;
     mount.appendChild(renderer.domElement);
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.touchAction = 'none';
+    renderer.domElement.style.cssText = 'display:block;touch-action:none;width:100%;height:100%';
 
-    // lights
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xe7d3c4, 0.6));
-    scene.add(new THREE.AmbientLight(0xffffff, 0.45));
-    const d1 = new THREE.DirectionalLight(0xffffff, 1.25);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xe7d3c4, 0.7));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const d1 = new THREE.DirectionalLight(0xffffff, 1.2);
     d1.position.set(2.5, 4, 3);
     scene.add(d1);
-    const d2 = new THREE.DirectionalLight(0xffffff, 0.5);
+    const d2 = new THREE.DirectionalLight(0xffffff, 0.55);
     d2.position.set(-3, 2.5, 2);
     scene.add(d2);
-    const d3 = new THREE.DirectionalLight(0xffffff, 0.45);
-    d3.position.set(0, 1, -4);
+    const d3 = new THREE.DirectionalLight(0xffffff, 0.5);
+    d3.position.set(0, 1.5, -4);
     scene.add(d3);
 
-    // figure group
-    const group = new THREE.Group();
-    group.position.set(0, -0.85, 0);
-    groupRef.current = group;
-    scene.add(group);
-    buildFigure();
+    const markers = new THREE.Group();
+    markersRef.current = markers;
+    scene.add(markers);
 
-    // controls — full 360° freedom (around + up/down)
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enablePan = false;
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.rotateSpeed = 0.85;
-    controls.minDistance = 1.4;
-    controls.maxDistance = 5;
+    controls.minDistance = 1.6;
+    controls.maxDistance = 6;
     controls.minPolarAngle = 0;
     controls.maxPolarAngle = Math.PI;
-    controls.target.set(0, 0.02, 0);
+    controls.target.set(0, 0.0, 0);
 
-    // sizing — driven by our own ResizeObserver (never races)
+    // load + process the human model
+    const loader = new GLTFLoader();
+    loader.load(
+      MODEL_URL,
+      (gltf) => {
+        if (disposed) return;
+        const root = gltf.scene;
+        bodyRootRef.current = root;
+        poseArms(root);
+
+        // skin material on every mesh; collect meshes for raycasting
+        const meshes: THREE.Object3D[] = [];
+        root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if ((mesh as any).isMesh) {
+            mesh.material = new THREE.MeshStandardMaterial({
+              color: SKIN.clone(),
+              roughness: 0.7,
+              metalness: 0,
+            });
+            (mesh as any).frustumCulled = false;
+            meshes.push(mesh);
+          }
+        });
+        bodyMeshesRef.current = meshes;
+
+        // normalise: scale to HEIGHT, centre x/z, feet at FEET_Y
+        root.updateWorldMatrix(true, true);
+        const box = new THREE.Box3().setFromObject(root);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const s = HEIGHT / size.y;
+        baseScaleRef.current = s;
+        applyGenderScale(root, s, genderRef.current);
+        root.updateWorldMatrix(true, true);
+        const box2 = new THREE.Box3().setFromObject(root);
+        const center = new THREE.Vector3();
+        box2.getCenter(center);
+        root.position.x -= center.x;
+        root.position.z -= center.z;
+        root.position.y += FEET_Y - box2.min.y;
+
+        scene.add(root);
+        refreshMarkers();
+        setLoading(false);
+      },
+      undefined,
+      () => {
+        if (!disposed) setLoading(false); // load error → at least stop spinner
+      },
+    );
+
     const resize = () => {
       const w = mount.clientWidth || 1;
       const h = mount.clientHeight || 1;
@@ -247,7 +265,6 @@ export default function BodyModel3D({
     const ro = new ResizeObserver(resize);
     ro.observe(mount);
 
-    // render loop
     let raf = 0;
     const loop = () => {
       controls.update();
@@ -256,38 +273,34 @@ export default function BodyModel3D({
     };
     raf = requestAnimationFrame(loop);
 
-    // ---- picking (hover + click) ----
+    // picking
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const drag = { x: 0, y: 0, moved: false };
-
     const toNdc = (e: PointerEvent) => {
       const r = renderer.domElement.getBoundingClientRect();
       ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
       ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
     };
-    const pick = (): RegionId | null => {
+    const pickHit = (): { region: RegionId; point: THREE.Vector3 } | null => {
       raycaster.setFromCamera(ndc, camera);
-      const hits = raycaster.intersectObjects(interactiveRef.current, false);
-      return hits.length ? (hits[0].object.userData.region as RegionId) : null;
+      const hits = raycaster.intersectObjects(bodyMeshesRef.current, true);
+      if (!hits.length) return null;
+      const region = regionFromHit(hits[0].point);
+      return region ? { region, point: hits[0].point.clone() } : null;
     };
-
+    const pick = (): RegionId | null => pickHit()?.region ?? null;
     const onMove = (e: PointerEvent) => {
-      if (drag.moved || (e.buttons & 1) === 0) {
-        // hover only when not dragging
-        if ((e.buttons & 1) === 0) {
-          toNdc(e);
-          const region = pick();
-          if (region !== hoveredRef.current) {
-            hoveredRef.current = region;
-            setHovered(region);
-            applyColors();
-            renderer.domElement.style.cursor = region ? 'pointer' : 'grab';
-          }
+      if ((e.buttons & 1) === 0) {
+        toNdc(e);
+        const region = pick();
+        if (region !== hoveredRef.current) {
+          hoveredRef.current = region;
+          setHovered(region);
+          renderer.domElement.style.cursor = region ? 'pointer' : 'grab';
         }
-      }
-      if ((e.buttons & 1) === 1) {
-        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) drag.moved = true;
+      } else if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) {
+        drag.moved = true;
       }
     };
     const onDown = (e: PointerEvent) => {
@@ -296,10 +309,18 @@ export default function BodyModel3D({
       drag.moved = false;
     };
     const onUp = (e: PointerEvent) => {
-      if (drag.moved) return; // was a rotate-drag
+      if (drag.moved) return;
       toNdc(e);
-      const region = pick();
-      if (region) onToggleRef.current(region);
+      const hit = pickHit();
+      if (!hit) return;
+      // store the exact tapped point as this region's marker spot when
+      // selecting; clear it when deselecting.
+      if (selectedRef.current.has(hit.region)) {
+        markerPosRef.current.delete(hit.region);
+      } else {
+        markerPosRef.current.set(hit.region, hit.point);
+      }
+      onToggleRef.current(hit.region);
     };
     const el = renderer.domElement;
     el.addEventListener('pointermove', onMove);
@@ -307,37 +328,42 @@ export default function BodyModel3D({
     el.addEventListener('pointerup', onUp);
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointerup', onUp);
       controls.dispose();
-      for (const m of group.children as THREE.Mesh[]) {
-        m.geometry?.dispose();
-        (m.material as THREE.Material)?.dispose();
-      }
       renderer.dispose();
       if (el.parentNode === mount) mount.removeChild(el);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // rebuild figure when gender changes
-  useEffect(() => {
-    buildFigure();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gender]);
-
-  // recolor when selection changes
+  // recolor/markers when selection changes
   useEffect(() => {
     selectedRef.current = new Set(selected);
-    applyColors();
+    refreshMarkers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
+  // gender → apply the silhouette scale on the loaded body
+  useEffect(() => {
+    const root = bodyRootRef.current;
+    const s = baseScaleRef.current;
+    if (!root || !s) return;
+    applyGenderScale(root, s, gender);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gender, loading]);
+
   return (
     <div ref={mountRef} className="absolute inset-0">
+      {loading && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="h-12 w-12 animate-spin-slow rounded-full border-4 border-bux-green/15 border-t-bux-yellow" />
+        </div>
+      )}
       {hovered && (
         <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-bux-green-dark/90 px-3.5 py-1.5 text-sm font-bold text-white shadow-card">
           {REGION_BY_ID[hovered]?.he}
