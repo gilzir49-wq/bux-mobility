@@ -25,6 +25,7 @@ import {
   makeId,
 } from '@/lib/storage';
 import { buildShareText, shareText } from '@/lib/share';
+import { hitVisits } from '@/lib/counter';
 import { Toast } from '@/components/ui';
 
 import Welcome from '@/components/screens/Welcome';
@@ -72,9 +73,12 @@ export default function Page() {
   const [muted, setMuted] = useState(false);
   const [saved, setSaved] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [visits, setVisits] = useState<number | null>(null);
 
   useEffect(() => {
     setSessions(getSessions());
+    // count this entry once per page load (anonymous, best-effort)
+    hitVisits().then(setVisits);
   }, []);
 
   const showToast = (m: string) => {
@@ -256,6 +260,7 @@ export default function Page() {
       {step === 'welcome' && (
         <Welcome
           sessionCount={sessions.length}
+          visits={visits}
           onStart={() => setStep('body')}
           onHistory={() => setStep('history')}
           onHow={() => setStep('how')}

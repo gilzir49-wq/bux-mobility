@@ -11,12 +11,14 @@ export default function Welcome({
   onHow,
   onDisclaimer,
   sessionCount,
+  visits,
 }: {
   onStart: () => void;
   onHistory: () => void;
   onHow: () => void;
   onDisclaimer: () => void;
   sessionCount: number;
+  visits: number | null;
 }) {
   return (
     <div className="flex min-h-[100dvh] flex-col px-6 pb-8 pt-10">
@@ -70,12 +72,20 @@ export default function Welcome({
           </button>
         </div>
 
-        <button
-          onClick={onDisclaimer}
-          className="mx-auto block pt-1 text-xs font-semibold text-black/40 underline underline-offset-2"
-        >
-          הבהרה רפואית
-        </button>
+        <div className="flex items-center justify-center gap-3 pt-1">
+          {visits != null && (
+            <span className="flex items-center gap-1 text-xs font-bold text-bux-green-light">
+              🦌 {visits.toLocaleString('he-IL')} כניסות
+            </span>
+          )}
+          {visits != null && <span className="text-black/20">·</span>}
+          <button
+            onClick={onDisclaimer}
+            className="text-xs font-semibold text-black/40 underline underline-offset-2"
+          >
+            הבהרה רפואית
+          </button>
+        </div>
       </div>
     </div>
   );
